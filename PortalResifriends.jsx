@@ -3108,14 +3108,6 @@ const MATERIAL_CURSO = [
     desc: "Como o curso funciona, seu portal e sua biblioteca, o método de estudo, sua rotina semanal, os macetes da banca e a estratégia para o dia da prova." },
 ];
 
-// ============ AULAS GRAVADAS (exemplo) ============
-// videoId = ID do YouTube (não listado). Troque pelos seus vídeos reais.
-const AULAS_GRAVADAS = [
-  { id: "a1", eixo: "Ética", titulo: "Lei 7.498/86 — atribuições privativas", dur: "48 min", videoId: "dQw4w9WgXcQ", data: "05/07" },
-  { id: "a2", eixo: "Segurança", titulo: "As 6 metas internacionais de segurança", dur: "52 min", videoId: "dQw4w9WgXcQ", data: "08/07" },
-  { id: "a3", eixo: "Imunização", titulo: "Calendário do PNI e rede de frio", dur: "45 min", videoId: "dQw4w9WgXcQ", data: "12/07" },
-];
-
 // ============ STORAGE HELPERS (FIREBASE) ============
 // O progresso das alunas é salvo no Firebase Firestore, na nuvem.
 // Assim o progresso segue a aluna em qualquer aparelho, e a professora
@@ -3165,7 +3157,8 @@ async function sSet(key, val) {
 }
 
 // ============ ENGAJAMENTO ============
-function hoje() { return new Date().toISOString().slice(0, 10); }
+// Data de hoje no fuso de quem está usando (Recife), no formato AAAA-MM-DD
+function hoje() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
 
 function diasAtras(iso) {
   if (!iso) return null;
@@ -3211,6 +3204,83 @@ function semanaAtual() {
 }
 function diaSemana(iso) {
   return ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"][new Date(iso + "T12:00:00").getDay()];
+}
+
+// ============ REGISTRO DE USO (acessos, tempo e materiais) ============
+// Cada aluna tem um documento uso_CODIGO no Firestore com:
+//   dias: { "AAAA-MM-DD": { entrada, saida, minutos, acessos, temas: { eixoId: {feitas, acertos} } } }
+//   abertos: { "pdf:arquivo" | "video:id": { tipo, titulo, vezes, ultimo } }
+//   abas: { nomeDaAba: minutos }
+// O tempo só conta com a página aberta e em uso (sem mexer por 5 min = pausa;
+// na aba de aulas gravadas a tolerância é maior, para não cortar o vídeo).
+// Registro iniciado em 08/12/2026 — antes disso não há dados de tempo.
+const USO_INICIO = "2026-12-08";
+let _uso = null, _usoChave = null;
+function usoVazio() { return { dias: {}, abertos: {}, abas: {} }; }
+function diaUso(u, d) {
+  const agora = Date.now();
+  if (!u.dias[d]) u.dias[d] = { entrada: agora, saida: agora, minutos: 0, acessos: 0, temas: {} };
+  if (!u.dias[d].temas) u.dias[d].temas = {};
+  return u.dias[d];
+}
+async function usoSalvar() { if (_uso && _usoChave) await sSet(_usoChave, _uso); }
+async function registrarAbertura(tipo, id, titulo) {
+  if (!_uso) return;
+  const k = `${tipo}:${id}`;
+  const r = _uso.abertos[k] || { tipo, titulo, vezes: 0 };
+  r.vezes += 1; r.titulo = titulo; r.ultimo = Date.now();
+  _uso.abertos[k] = r;
+  const d = diaUso(_uso, hoje()); d.saida = Date.now();
+  await usoSalvar();
+}
+async function registrarQuestaoUso(eixoId, acertou) {
+  if (!_uso) return;
+  const d = diaUso(_uso, hoje());
+  const t = d.temas[eixoId] || { feitas: 0, acertos: 0 };
+  t.feitas += 1; if (acertou) t.acertos += 1;
+  d.temas[eixoId] = t; d.saida = Date.now();
+  await usoSalvar();
+}
+
+// ============ MATERIAIS EXTRAS (cadastrados pela professora no painel) ============
+// Ficam no Firestore (documento "materiais"): { videos: [...], pdfs: [...] }
+async function carregarMateriais() {
+  const m = await sGet("materiais");
+  return { videos: (m && m.videos) || [], pdfs: (m && m.pdfs) || [] };
+}
+// Transforma o link colado (YouTube, Canva, Google Drive) em link de player embutido
+function linkEmbed(link) {
+  if (!link) return null;
+  const l = link.trim();
+  let m = l.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([\w-]{11})/);
+  if (m) return `https://www.youtube-nocookie.com/embed/${m[1]}?rel=0&modestbranding=1&iv_load_policy=3`;
+  if (/^[\w-]{11}$/.test(l)) return `https://www.youtube-nocookie.com/embed/${l}?rel=0&modestbranding=1&iv_load_policy=3`;
+  m = l.match(/canva\.com\/design\/([^/?#]+)(?:\/([^/?#]+))?/);
+  if (m) {
+    const token = m[2] && !["view", "watch", "edit"].includes(m[2]) ? `/${m[2]}` : "";
+    return `https://www.canva.com/design/${m[1]}${token}/watch?embed`;
+  }
+  m = l.match(/drive\.google\.com\/file\/d\/([^/?#]+)/) || l.match(/drive\.google\.com\/open\?id=([^&#]+)/);
+  if (m) return `https://drive.google.com/file/d/${m[1]}/preview`;
+  return null;
+}
+function linkPdf(link) {
+  const m = (link || "").match(/drive\.google\.com\/file\/d\/([^/?#]+)/);
+  return m ? `https://drive.google.com/file/d/${m[1]}/view` : link;
+}
+function fmtHora(ts) { if (!ts) return "—"; const d = new Date(ts); return d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); }
+function fmtData(ts) { if (!ts) return "—"; const d = typeof ts === "string" ? new Date(ts + "T12:00:00") : new Date(ts); return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }); }
+function fmtDataHora(ts) { return ts ? `${fmtData(ts)} às ${fmtHora(ts)}` : "sem registro ainda"; }
+function fmtMin(min) {
+  const m = Math.round(min || 0);
+  if (!m) return "0 min";
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60), r = m % 60;
+  return r ? `${h}h${String(r).padStart(2, "0")}` : `${h}h`;
+}
+function minutosPeriodo(uso, dias) {
+  const limite = new Date(hoje()); limite.setDate(limite.getDate() - (dias - 1));
+  return Object.entries((uso && uso.dias) || {}).filter(([d]) => new Date(d) >= limite).reduce((s, [, v]) => s + (v.minutos || 0), 0);
 }
 
 // ============ UI HELPERS ============
@@ -3376,6 +3446,23 @@ function TelaLogin({ alunos, onEntrar, onRecarregar }) {
 }
 
 // ============ PAINEL DO PROFESSOR ============
+const MIN_RANK_ACERTO = 10; // mínimo de questões para entrar no ranking de acerto
+const MIN_AVALIAR = 5;      // mínimo de questões num módulo para julgar desempenho
+
+function corPct(pct, n) {
+  if (!n) return C.cinza;
+  return pct >= 80 ? C.verde : pct >= 65 ? C.dourado : C.vermelho;
+}
+function Iniciais({ nome, size = 40 }) {
+  return (
+    <div style={{ width: size, height: size, borderRadius: "50%", background: `linear-gradient(135deg, ${C.dourado}, ${C.marrom})`, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, color: C.preto, fontSize: size * 0.35, flexShrink: 0 }}>
+      {nome.split(" ").map((n) => n[0]).slice(0, 2).join("")}
+    </div>
+  );
+}
+const tituloSecao = { fontSize: 11, color: C.dourado, letterSpacing: ".18em", textTransform: "uppercase", fontWeight: 700, marginBottom: 10 };
+const h2Painel = { fontFamily: "Playfair Display, serif", fontSize: 22, fontWeight: 800, margin: "0 0 4px" };
+
 function PainelProfessor({ alunos, onSair, onRecarregar }) {
   const [aba, setAba] = useState("visao");
   const [nome, setNome] = useState("");
@@ -3383,79 +3470,93 @@ function PainelProfessor({ alunos, onSair, onRecarregar }) {
   const [senhaNova, setSenhaNova] = useState("");
   const [msg, setMsg] = useState("");
   const [progressos, setProgressos] = useState({});
-  const [alunaAberta, setAlunaAberta] = useState(null); // código da aluna com detalhamento aberto
+  const [usos, setUsos] = useState({});
+  const [carregandoDados, setCarregandoDados] = useState(true);
+  const [alunaAberta, setAlunaAberta] = useState(null);
+  const [criterio, setCriterio] = useState("acerto");
 
-  const carregarProgressos = useCallback(async () => {
-    const obj = {};
-    for (const a of alunos) obj[a.codigo] = await sGet(`prog_${a.codigo}`) || { respostas: {}, aulasFeitas: {}, diario: {}, atividade: {} };
-    setProgressos(obj);
+  const carregarDados = useCallback(async () => {
+    setCarregandoDados(true);
+    const prog = {}, uso = {};
+    await Promise.all(alunos.map(async (a) => {
+      prog[a.codigo] = (await sGet(`prog_${a.codigo}`)) || { respostas: {}, aulasFeitas: {}, diario: {}, atividade: {} };
+      uso[a.codigo] = (await sGet(`uso_${a.codigo}`)) || usoVazio();
+    }));
+    setProgressos(prog); setUsos(uso); setCarregandoDados(false);
   }, [alunos]);
-
-  useEffect(() => { carregarProgressos(); }, [carregarProgressos]);
+  useEffect(() => { carregarDados(); }, [carregarDados]);
 
   async function cadastrar() {
     setMsg("");
     if (!nome.trim() || !codigo.trim() || !senhaNova.trim()) { setMsg("Preencha nome, código e senha."); return; }
     const cod = codigo.trim().toUpperCase();
-    if (alunos.some((a) => a.codigo.toUpperCase() === cod)) { setMsg("Já existe aluna com esse código."); return; }
+    if (alunos.some((a) => a.codigo.toUpperCase() === cod)) { setMsg("Já existe aluno com esse código."); return; }
     if (alunos.length >= 15) { setMsg("Turma cheia (teto de 15)."); return; }
     const novo = { nome: nome.trim(), codigo: cod, senha: senhaNova.trim(), criadoEm: Date.now() };
-    const lista = [...alunos, novo];
-    await sSet("alunos", lista);
-    setNome(""); setCodigo(""); setSenhaNova(""); setMsg(`✓ ${novo.nome} cadastrada (senha: ${novo.senha})`);
+    await sSet("alunos", [...alunos, novo]);
+    setNome(""); setCodigo(""); setSenhaNova(""); setMsg(`✓ ${novo.nome} cadastrado(a) (senha: ${novo.senha})`);
     await onRecarregar();
   }
   async function remover(cod) {
-    const lista = alunos.filter((a) => a.codigo !== cod);
-    await sSet("alunos", lista);
+    await sSet("alunos", alunos.filter((a) => a.codigo !== cod));
     await onRecarregar();
   }
 
-  // Detalhamento por eixo de uma aluna específica — mostra o avanço
-  // em cada módulo (ex.: Fundamentos 50%, Urgência 20%).
+  // ── cálculos ──
   function statsPorEixo(cod) {
     const p = progressos[cod] || { respostas: {}, aulasFeitas: {} };
     return EIXOS.map((e) => {
       const qs = BANCO.filter((q) => q.eixo === e.id);
       const feitas = qs.filter((q) => p.respostas?.[q.id] !== undefined);
       const acertos = feitas.filter((q) => p.respostas[q.id]);
-      const aulasFeitas = Object.keys(p.aulasFeitas || {}).filter((k) => k.startsWith(e.id + "_")).length;
       return {
-        id: e.id,
-        nome: e.nome,
-        peso: e.peso,
-        qTotal: qs.length,
-        qFeitas: feitas.length,
-        qAcertos: acertos.length,
-        // % de execução: quanto do banco daquele eixo ela já resolveu
+        id: e.id, nome: e.nome, curto: e.curto, peso: e.peso,
+        qTotal: qs.length, qFeitas: feitas.length, qAcertos: acertos.length,
         pctFeito: qs.length ? Math.round((feitas.length / qs.length) * 100) : 0,
-        // % de acerto entre as que fez
         pctAcerto: feitas.length ? Math.round((acertos.length / feitas.length) * 100) : 0,
-        aulasTotal: e.aulas,
-        aulasFeitas,
       };
     });
   }
-
-  function statsAluno(cod) {
-    const p = progressos[cod] || { respostas: {}, aulasFeitas: {}, diario: {}, atividade: {} };
+  function statsAluno(a) {
+    const p = progressos[a.codigo] || { respostas: {}, aulasFeitas: {}, diario: {}, atividade: {} };
+    const u = usos[a.codigo] || usoVazio();
     const resp = Object.values(p.respostas || {});
-    const feitas = resp.length;
-    const acertos = resp.filter(Boolean).length;
+    const feitas = resp.length, acertos = resp.filter(Boolean).length;
     const pct = feitas ? Math.round((acertos / feitas) * 100) : 0;
-    const aulas = Object.keys(p.aulasFeitas || {}).length;
-    // engajamento
-    const dias = Object.keys(p.atividade || {}).sort();
-    const ultima = dias.length ? dias[dias.length - 1] : null;
-    const inativoHa = diasAtras(ultima);
-    const seq = sequencia(p.atividade);
-    const hSemana = horasPeriodo(p.diario, 7);
-    const hMes = horasPeriodo(p.diario, 30);
-    return { feitas, acertos, pct, aulas, ultima, inativoHa, seq, hSemana, hMes };
+    const diasAtiv = Object.keys(p.atividade || {}).concat(Object.keys(u.dias || {})).sort();
+    const ultimaData = diasAtiv.length ? diasAtiv[diasAtiv.length - 1] : null;
+    const minTotal = Object.values(u.dias || {}).reduce((s, d) => s + (d.minutos || 0), 0);
+    return {
+      feitas, acertos, pct,
+      ultimaData, inativoHa: diasAtras(ultimaData), seq: sequencia(p.atividade),
+      ultimoAcesso: u.ultimoAcesso || null, primeiroAcesso: u.primeiroAcesso || null,
+      entrouHoje: !!(u.dias && u.dias[hoje()]),
+      minSemana: minutosPeriodo(u, 7), minMes: minutosPeriodo(u, 30), minTotal,
+      hDiarioSemana: horasPeriodo(p.diario, 7),
+    };
   }
 
-  const totalAulas = EIXOS.reduce((s, e) => s + e.aulas, 0);
-  const ranking = [...alunos].map((a) => ({ ...a, ...statsAluno(a.codigo) })).sort((x, y) => y.pct - x.pct);
+  const lista = alunos.map((a) => ({ ...a, ...statsAluno(a) }));
+  const valorCriterio = (a) => criterio === "acerto" ? a.pct : criterio === "questoes" ? a.feitas : a.minMes;
+  const elegivel = (a) => criterio === "acerto" ? a.feitas >= MIN_RANK_ACERTO : valorCriterio(a) > 0;
+  const ranking = [
+    ...lista.filter(elegivel).sort((x, y) => valorCriterio(y) - valorCriterio(x) || y.feitas - x.feitas),
+    ...lista.filter((a) => !elegivel(a)).sort((x, y) => y.feitas - x.feitas || x.nome.localeCompare(y.nome)),
+  ];
+  const maxValor = Math.max(1, ...ranking.filter(elegivel).map(valorCriterio));
+  const rotuloValor = (a) => criterio === "acerto" ? `${a.pct}%` : criterio === "questoes" ? `${a.feitas}` : fmtMin(a.minMes);
+
+  const totFeitas = lista.reduce((s, a) => s + a.feitas, 0);
+  const totAcertos = lista.reduce((s, a) => s + a.acertos, 0);
+
+  // acertos da turma por tema
+  const turmaPorTema = EIXOS.map((e) => {
+    let f = 0, ac = 0, quem = 0;
+    alunos.forEach((a) => { const st = statsPorEixo(a.codigo).find((x) => x.id === e.id); f += st.qFeitas; ac += st.qAcertos; if (st.qFeitas) quem++; });
+    return { ...e, feitas: f, acertos: ac, quem, pct: f ? Math.round((ac / f) * 100) : 0 };
+  });
+
+  const abas = [["visao", "Visão da turma"], ["materiais", "Materiais"], ["alunos", "Gerenciar alunos"]];
 
   return (
     <div style={{ fontFamily: "Lato, sans-serif", background: C.preto, minHeight: "100vh", color: C.creme }}>
@@ -3468,13 +3569,16 @@ function PainelProfessor({ alunos, onSair, onRecarregar }) {
             <div style={{ fontSize: 10.5, color: C.cinza, letterSpacing: ".2em", textTransform: "uppercase" }}>Resifriends · Turma Premium</div>
           </div>
         </div>
-        <button onClick={onSair} style={{ background: "transparent", color: C.cinza, border: "1px solid #5a3d26", borderRadius: 8, padding: "8px 16px", fontSize: 13, cursor: "pointer", fontFamily: "Lato, sans-serif" }}>Sair</button>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button onClick={carregarDados} style={{ background: "transparent", color: C.douradoClaro, border: `1px solid ${C.dourado}88`, borderRadius: 8, padding: "8px 14px", fontSize: 13, cursor: "pointer", fontFamily: "Lato, sans-serif" }}>↻ Atualizar</button>
+          <button onClick={onSair} style={{ background: "transparent", color: C.cinza, border: "1px solid #5a3d26", borderRadius: 8, padding: "8px 16px", fontSize: 13, cursor: "pointer", fontFamily: "Lato, sans-serif" }}>Sair</button>
+        </div>
       </header>
 
       <nav style={{ borderBottom: "1px solid #5a3d26", marginBottom: 26 }}>
-        <div style={{ ...container, display: "flex", gap: 26 }}>
-          {[["visao", "Visão da turma"], ["alunos", "Gerenciar alunos"]].map(([k, v]) => (
-            <button key={k} onClick={() => setAba(k)} style={{ background: "none", border: "none", cursor: "pointer", padding: "8px 2px", fontSize: 14, fontWeight: 700, color: aba === k ? C.douradoClaro : C.cinza, borderBottom: aba === k ? `2px solid ${C.dourado}` : "2px solid transparent", fontFamily: "Lato, sans-serif" }}>{v}</button>
+        <div style={{ ...container, display: "flex", gap: 22, overflowX: "auto" }}>
+          {abas.map(([k, v]) => (
+            <button key={k} onClick={() => setAba(k)} style={{ background: "none", border: "none", cursor: "pointer", padding: "8px 2px", fontSize: 14, fontWeight: 700, whiteSpace: "nowrap", color: aba === k ? C.douradoClaro : C.cinza, borderBottom: aba === k ? `2px solid ${C.dourado}` : "2px solid transparent", fontFamily: "Lato, sans-serif" }}>{v}</button>
           ))}
         </div>
       </nav>
@@ -3482,150 +3586,140 @@ function PainelProfessor({ alunos, onSair, onRecarregar }) {
       <main style={{ ...container, paddingBottom: 60 }}>
         {aba === "visao" && (
           <div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 14, marginBottom: 24 }}>
+            {carregandoDados && <div style={{ color: C.cinza, fontSize: 13, marginBottom: 12 }}>Carregando dados da turma…</div>}
+
+            {/* ── Números da turma ── */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: 12, marginBottom: 26 }}>
               {[
-                ["Alunos ativos", alunos.length, "de 12 vagas"],
-                ["Questões resolvidas", ranking.reduce((s, a) => s + a.feitas, 0), "pela turma toda"],
-                ["Média da turma", ranking.length ? Math.round(ranking.reduce((s, a) => s + a.pct, 0) / ranking.length) + "%" : "—", "de aproveitamento"],
-                ["Horas nesta semana", ranking.reduce((s, a) => s + a.hSemana, 0).toFixed(1).replace(".0", "") + "h", "declaradas pela turma"],
-                ["Sumiram (5+ dias)", ranking.filter((a) => a.inativoHa !== null && a.inativoHa >= 5).length + ranking.filter((a) => a.inativoHa === null).length, "precisam de contato"],
+                ["Alunos", alunos.length, "na turma"],
+                ["Entraram hoje", lista.filter((a) => a.entrouHoje).length, `de ${alunos.length}`],
+                ["Tempo da turma", fmtMin(lista.reduce((s, a) => s + a.minSemana, 0)), "nos últimos 7 dias"],
+                ["Questões", totFeitas, "resolvidas pela turma"],
+                ["Acerto da turma", totFeitas ? Math.round((totAcertos / totFeitas) * 100) + "%" : "—", `${totAcertos} acertos`],
+                ["Sumiram", lista.filter((a) => a.inativoHa === null || a.inativoHa >= 5).length, "sem estudar há 5+ dias"],
               ].map(([t, v, s]) => (
-                <div key={t} style={card}>
-                  <div style={{ fontSize: 11, color: C.cinza, letterSpacing: ".1em", textTransform: "uppercase" }}>{t}</div>
-                  <div style={{ fontFamily: "Playfair Display, serif", fontSize: 27, fontWeight: 800, color: C.douradoClaro, margin: "6px 0 2px" }}>{v}</div>
-                  <div style={{ fontSize: 11.5, color: C.cinza }}>{s}</div>
+                <div key={t} style={{ ...card, padding: 16 }}>
+                  <div style={{ fontSize: 10.5, color: C.cinza, letterSpacing: ".1em", textTransform: "uppercase" }}>{t}</div>
+                  <div style={{ fontFamily: "Playfair Display, serif", fontSize: 26, fontWeight: 800, color: C.douradoClaro, margin: "6px 0 2px" }}>{v}</div>
+                  <div style={{ fontSize: 11, color: C.cinza }}>{s}</div>
                 </div>
               ))}
             </div>
 
-            <h2 style={{ fontFamily: "Playfair Display, serif", fontSize: 22, fontWeight: 800, margin: "0 0 4px" }}>Ranking e acompanhamento</h2>
-            <p style={{ color: C.cinza, fontSize: 13.5, margin: "0 0 18px" }}>Cada aluno, com nome e desempenho em tempo real. <b style={{ color: C.douradoClaro }}>Toque no nome</b> para ver o detalhamento por módulo.</p>
-
-            {ranking.length === 0 ? (
-              <div style={{ ...card, textAlign: "center", color: C.cinza }}>
-                Nenhum aluno cadastrado ainda. Vá em <b style={{ color: C.dourado }}>Gerenciar alunos</b> para começar.
-              </div>
-            ) : (
-              <div style={{ display: "grid", gap: 10 }}>
-                {ranking.map((a, i) => (
-                  <div key={a.codigo} style={{ ...card, padding: 0, overflow: "hidden" }}>
-                  <div
-                    onClick={() => setAlunaAberta(alunaAberta === a.codigo ? null : a.codigo)}
-                    style={{ padding: 15, display: "flex", alignItems: "center", gap: 15, flexWrap: "wrap", cursor: "pointer" }}
-                  >
-                    <div style={{ width: 30, textAlign: "center", fontFamily: "Playfair Display, serif", fontSize: 19, fontWeight: 800, color: i === 0 ? C.dourado : C.cinza }}>{i + 1}º</div>
-                    <div style={{ width: 40, height: 40, borderRadius: "50%", background: `linear-gradient(135deg, ${C.dourado}, ${C.marrom})`, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, color: C.preto, fontSize: 14 }}>
-                      {a.nome.split(" ").map((n) => n[0]).slice(0, 2).join("")}
-                    </div>
-                    <div style={{ flex: "1 1 200px" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                        <span style={{ fontWeight: 700, fontSize: 15 }}>{a.nome}</span>
-                        {a.inativoHa !== null && a.inativoHa >= 5 && (
-                          <span style={{ background: C.vermelho, color: "#fff", fontSize: 9, fontWeight: 800, padding: "2px 7px",
-                            borderRadius: 3, letterSpacing: ".05em", textTransform: "uppercase" }}>sumiu</span>
-                        )}
-                        {a.seq >= 5 && (
-                          <span style={{ background: C.verde, color: "#fff", fontSize: 9, fontWeight: 800, padding: "2px 7px",
-                            borderRadius: 3, letterSpacing: ".05em", textTransform: "uppercase" }}>🔥 {a.seq} dias</span>
-                        )}
-                      </div>
-                      <div style={{ fontSize: 11.5, color: C.cinza, marginTop: 2 }}>{a.codigo} · {a.feitas} questões · {a.aulas}/{totalAulas} aulas</div>
-                      <div style={{ fontSize: 11.5, marginTop: 3, display: "flex", gap: 12, flexWrap: "wrap" }}>
-                        <span style={{ color: a.inativoHa === null ? C.cinza : a.inativoHa >= 5 ? "#f0a09c" : a.inativoHa <= 1 ? "#7fe0a6" : C.cinza }}>
-                          Ativa {rotuloUltimaAtiv(a.ultima)}
-                        </span>
-                        <span style={{ color: C.douradoClaro }}>
-                          {a.hSemana ? `${a.hSemana.toFixed(1).replace(".0", "")}h esta semana` : "sem horas registradas"}
-                        </span>
-                      </div>
-                    </div>
-                    <div style={{ textAlign: "right" }}>
-                      <div style={{ fontFamily: "Playfair Display, serif", fontWeight: 800, fontSize: 20, color: a.pct >= 80 ? C.verde : a.pct >= 65 ? C.dourado : a.feitas ? C.vermelho : C.cinza }}>
-                        {a.feitas ? a.pct + "%" : "—"}
-                      </div>
-                      <div style={{ fontSize: 10.5, color: C.cinza }}>{a.feitas ? `${a.acertos} acertos` : "sem atividade"}</div>
-                    </div>
-                    <div style={{ fontSize: 15, color: C.dourado, width: 18, textAlign: "center",
-                      transform: alunaAberta === a.codigo ? "rotate(90deg)" : "none", transition: "transform .18s" }}>›</div>
+            {/* ── Gráfico de ranking ── */}
+            <div style={{ ...card, marginBottom: 22 }}>
+              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginBottom: 16 }}>
+                <div>
+                  <h2 style={h2Painel}>🏆 Ranking da turma</h2>
+                  <div style={{ fontSize: 12.5, color: C.cinza }}>
+                    {criterio === "acerto" && `Percentual de acerto. Só entra quem já resolveu ${MIN_RANK_ACERTO}+ questões.`}
+                    {criterio === "questoes" && "Total de questões resolvidas no portal."}
+                    {criterio === "tempo" && "Tempo real de uso do portal nos últimos 30 dias."}
                   </div>
+                </div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {[["acerto", "% de acerto"], ["questoes", "Questões"], ["tempo", "Tempo"]].map(([k, v]) => (
+                    <button key={k} onClick={() => setCriterio(k)} style={{ background: criterio === k ? C.dourado : "transparent", color: criterio === k ? C.preto : C.cinza, border: `1px solid ${criterio === k ? C.dourado : "#5a3d26"}`, borderRadius: 20, padding: "6px 13px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "Lato, sans-serif" }}>{v}</button>
+                  ))}
+                </div>
+              </div>
 
-                  {/* ── Detalhamento por eixo (expansível) ── */}
-                  {alunaAberta === a.codigo && (
-                    <div style={{ borderTop: `1px solid ${C.marrom}`, background: C.preto2, padding: "16px 18px 18px" }}>
-                      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
-                        <div style={{ fontSize: 11, color: C.dourado, letterSpacing: ".18em", textTransform: "uppercase", fontWeight: 700 }}>
-                          Execução por módulo
+              {ranking.length === 0 ? (
+                <div style={{ color: C.cinza, fontSize: 13 }}>Nenhum aluno cadastrado.</div>
+              ) : (
+                <div style={{ display: "grid", gap: 9 }}>
+                  {ranking.map((a, i) => {
+                    const ok = elegivel(a);
+                    const larg = ok ? Math.max(4, Math.round((valorCriterio(a) / maxValor) * 100)) : 0;
+                    const medalha = ok && i < 3 ? ["🥇", "🥈", "🥉"][i] : null;
+                    const corBarra = criterio === "acerto" ? corPct(a.pct, a.feitas) : C.dourado;
+                    return (
+                      <div key={a.codigo} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <div style={{ width: 28, textAlign: "center", fontSize: medalha ? 18 : 13, fontWeight: 800, color: C.cinza, flexShrink: 0 }}>{medalha || (ok ? `${i + 1}º` : "–")}</div>
+                        <div style={{ width: 118, fontSize: 12.5, fontWeight: 700, color: ok ? C.creme : C.cinza, flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={a.nome}>
+                          {a.nome.split(" ").slice(0, 2).join(" ")}
                         </div>
-                        <div style={{ fontSize: 11.5, color: C.cinza }}>
-                          Barra = quanto do banco já resolveu · % ao lado = aproveitamento
+                        <div style={{ flex: 1, height: 22, background: C.preto2, borderRadius: 5, overflow: "hidden", position: "relative" }}>
+                          {ok && <div style={{ height: "100%", width: `${larg}%`, background: `linear-gradient(90deg, ${corBarra}, ${corBarra}bb)`, borderRadius: 5, transition: "width .6s" }} />}
+                          {!ok && <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", paddingLeft: 8, fontSize: 11, color: C.cinza }}>
+                            {criterio === "acerto" ? (a.feitas ? `só ${a.feitas} questões` : "sem questões") : "sem registro"}
+                          </div>}
                         </div>
+                        <div style={{ width: 54, textAlign: "right", fontWeight: 800, fontSize: 13.5, color: ok ? C.douradoClaro : C.cinza, flexShrink: 0 }}>{ok ? rotuloValor(a) : "—"}</div>
                       </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
-                      {statsPorEixo(a.codigo).map((e) => {
-                        const corAcerto = e.qFeitas === 0 ? C.cinza : e.pctAcerto >= 80 ? C.verde : e.pctAcerto >= 65 ? C.dourado : C.vermelho;
-                        return (
-                          <div key={e.id} style={{ marginBottom: 11 }}>
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, marginBottom: 4, flexWrap: "wrap" }}>
-                              <span style={{ fontSize: 12.5, fontWeight: 700, color: C.creme }}>
-                                {e.nome}
-                                {e.peso === "alto" && <span style={{ marginLeft: 7, fontSize: 8.5, fontWeight: 800, background: C.vermelho, color: "#fff", padding: "1px 5px", borderRadius: 3, letterSpacing: ".05em", textTransform: "uppercase" }}>peso alto</span>}
-                              </span>
-                              <span style={{ fontSize: 11.5, color: C.cinza, whiteSpace: "nowrap" }}>
-                                {e.qFeitas}/{e.qTotal} questões
-                                {e.aulasTotal > 0 && ` · ${e.aulasFeitas}/${e.aulasTotal} aulas`}
-                                {"  "}
-                                <b style={{ color: corAcerto }}>{e.qFeitas ? `${e.pctAcerto}% acerto` : "—"}</b>
-                              </span>
-                            </div>
-                            <div style={{ height: 8, background: C.marrom, borderRadius: 4, overflow: "hidden" }}>
-                              <div style={{ height: "100%", width: `${e.pctFeito}%`,
-                                background: e.pctFeito === 0 ? "transparent" : `linear-gradient(90deg, ${C.dourado}, ${C.douradoClaro})`,
-                                borderRadius: 4, transition: "width .3s" }} />
-                            </div>
-                            <div style={{ fontSize: 10.5, color: C.cinza, marginTop: 2 }}>{e.pctFeito}% do módulo concluído</div>
-                          </div>
-                        );
-                      })}
-
-                      {/* Resumo automático para orientar a conversa com a aluna */}
-                      {(() => {
-                        const eixos = statsPorEixo(a.codigo);
-                        const comQuestoes = eixos.filter((e) => e.qFeitas > 0);
-                        const naoIniciados = eixos.filter((e) => e.qFeitas === 0 && e.peso === "alto");
-                        const fraco = comQuestoes.length ? comQuestoes.reduce((m, e) => (e.pctAcerto < m.pctAcerto ? e : m)) : null;
-                        const forte = comQuestoes.length ? comQuestoes.reduce((m, e) => (e.pctAcerto > m.pctAcerto ? e : m)) : null;
-                        if (!comQuestoes.length && !naoIniciados.length) return null;
-                        return (
-                          <div style={{ marginTop: 14, padding: "11px 13px", background: C.preto, border: `1px solid ${C.marrom}`, borderRadius: 8 }}>
-                            <div style={{ fontSize: 10, color: C.dourado, letterSpacing: ".16em", textTransform: "uppercase", fontWeight: 700, marginBottom: 6 }}>
-                              Leitura rápida
-                            </div>
-                            <div style={{ fontSize: 12, color: C.creme, lineHeight: 1.6 }}>
-                              {forte && <div>• Melhor desempenho: <b style={{ color: C.verde }}>{forte.nome}</b> ({forte.pctAcerto}% de acerto)</div>}
-                              {fraco && comQuestoes.length > 1 && <div>• Precisa de atenção: <b style={{ color: "#f0a09c" }}>{fraco.nome}</b> ({fraco.pctAcerto}% de acerto)</div>}
-                              {naoIniciados.length > 0 && (
-                                <div>• Ainda não iniciou (peso alto): <b style={{ color: C.douradoClaro }}>{naoIniciados.map((e) => e.nome).join(", ")}</b></div>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })()}
+            {/* ── Acertos da turma por tema ── */}
+            <div style={{ ...card, marginBottom: 26 }}>
+              <h2 style={h2Painel}>Acertos da turma por tema</h2>
+              <div style={{ fontSize: 12.5, color: C.cinza, marginBottom: 16 }}>Soma de todas as questões resolvidas pela turma em cada módulo. Mostra onde reforçar na aula.</div>
+              <div style={{ display: "grid", gap: 11 }}>
+                {turmaPorTema.map((t) => (
+                  <div key={t.id}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 12.5, marginBottom: 4, flexWrap: "wrap" }}>
+                      <span style={{ fontWeight: 700 }}>{t.nome}</span>
+                      <span style={{ color: C.cinza }}>
+                        {t.feitas ? <>{t.acertos}/{t.feitas} · {t.quem} aluno(s) · <b style={{ color: corPct(t.pct, t.feitas) }}>{t.pct}%</b></> : "ninguém começou"}
+                      </span>
                     </div>
-                  )}
+                    <div style={{ height: 9, background: C.preto2, borderRadius: 5, overflow: "hidden" }}>
+                      <div style={{ height: "100%", width: `${t.pct}%`, background: corPct(t.pct, t.feitas), borderRadius: 5 }} />
+                    </div>
                   </div>
                 ))}
               </div>
-            )}
+            </div>
+
+            {/* ── Acompanhamento individual ── */}
+            <h2 style={h2Painel}>Acompanhamento individual</h2>
+            <p style={{ color: C.cinza, fontSize: 13, margin: "0 0 16px" }}>
+              <b style={{ color: C.douradoClaro }}>Toque no nome</b> para ver os acertos por tema, os dias e horários de acesso e o que o aluno estudou.
+              O registro de entrada e tempo começou em {fmtData(USO_INICIO)}.
+            </p>
+            <div style={{ display: "grid", gap: 10 }}>
+              {[...lista].sort((x, y) => (y.ultimoAcesso || 0) - (x.ultimoAcesso || 0) || x.nome.localeCompare(y.nome)).map((a) => (
+                <div key={a.codigo} style={{ ...card, padding: 0, overflow: "hidden" }}>
+                  <div onClick={() => setAlunaAberta(alunaAberta === a.codigo ? null : a.codigo)}
+                    style={{ padding: 15, display: "flex", alignItems: "center", gap: 13, flexWrap: "wrap", cursor: "pointer" }}>
+                    <Iniciais nome={a.nome} />
+                    <div style={{ flex: "1 1 210px", minWidth: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+                        <span style={{ fontWeight: 700, fontSize: 15 }}>{a.nome}</span>
+                        {a.entrouHoje && <span style={{ background: C.verde, color: "#fff", fontSize: 9, fontWeight: 800, padding: "2px 7px", borderRadius: 3, textTransform: "uppercase" }}>on hoje</span>}
+                        {(a.inativoHa === null || a.inativoHa >= 5) && <span style={{ background: C.vermelho, color: "#fff", fontSize: 9, fontWeight: 800, padding: "2px 7px", borderRadius: 3, textTransform: "uppercase" }}>sumiu</span>}
+                        {a.seq >= 5 && <span style={{ background: C.marromClaro, color: "#fff", fontSize: 9, fontWeight: 800, padding: "2px 7px", borderRadius: 3, textTransform: "uppercase" }}>🔥 {a.seq} dias</span>}
+                      </div>
+                      <div style={{ fontSize: 12, color: C.cinza, marginTop: 3 }}>Último acesso: <b style={{ color: C.creme }}>{fmtDataHora(a.ultimoAcesso)}</b></div>
+                      <div style={{ fontSize: 12, color: C.cinza, marginTop: 2 }}>
+                        ⏱ {fmtMin(a.minSemana)} na semana · 📝 {a.feitas} questões
+                      </div>
+                    </div>
+                    <div style={{ textAlign: "right" }}>
+                      <div style={{ fontFamily: "Playfair Display, serif", fontWeight: 800, fontSize: 21, color: corPct(a.pct, a.feitas) }}>{a.feitas ? a.pct + "%" : "—"}</div>
+                      <div style={{ fontSize: 10.5, color: C.cinza }}>{a.feitas ? `${a.acertos} acertos` : "sem questões"}</div>
+                    </div>
+                    <div style={{ fontSize: 15, color: C.dourado, width: 18, textAlign: "center", transform: alunaAberta === a.codigo ? "rotate(90deg)" : "none", transition: "transform .18s" }}>›</div>
+                  </div>
+                  {alunaAberta === a.codigo && <DetalheAluno aluno={a} eixos={statsPorEixo(a.codigo)} uso={usos[a.codigo] || usoVazio()} />}
+                </div>
+              ))}
+            </div>
           </div>
         )}
+
+        {aba === "materiais" && <GerenciarMateriais />}
 
         {aba === "alunos" && (
           <div>
             <div style={{ ...card, marginBottom: 22 }}>
               <h2 style={{ fontFamily: "Playfair Display, serif", fontSize: 20, fontWeight: 800, margin: "0 0 14px" }}>Cadastrar novo aluno</h2>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr auto", gap: 12, alignItems: "end", flexWrap: "wrap" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12, alignItems: "end" }}>
                 <div>
-                  <label style={{ fontSize: 12, color: C.cinza, display: "block", marginBottom: 6 }}>Nome da aluna</label>
+                  <label style={{ fontSize: 12, color: C.cinza, display: "block", marginBottom: 6 }}>Nome do aluno</label>
                   <input style={inputStyle} placeholder="Ex.: Maria da Silva" value={nome} onChange={(e) => setNome(e.target.value)} />
                 </div>
                 <div>
@@ -3633,13 +3727,13 @@ function PainelProfessor({ alunos, onSair, onRecarregar }) {
                   <input style={{ ...inputStyle, textTransform: "uppercase" }} placeholder="Ex.: MARIA-SILVA" value={codigo} onChange={(e) => setCodigo(e.target.value)} />
                 </div>
                 <div>
-                  <label style={{ fontSize: 12, color: C.cinza, display: "block", marginBottom: 6 }}>Senha da aluna</label>
+                  <label style={{ fontSize: 12, color: C.cinza, display: "block", marginBottom: 6 }}>Senha do aluno</label>
                   <input style={inputStyle} placeholder="Ex.: Maria1234" value={senhaNova} onChange={(e) => setSenhaNova(e.target.value)} />
                 </div>
                 <button style={btnOuro} onClick={cadastrar}>+ Cadastrar</button>
               </div>
               {msg && <div style={{ marginTop: 14, padding: "10px 12px", background: msg.startsWith("✓") ? "#12321f" : "#321413", border: `1px solid ${msg.startsWith("✓") ? C.verde : C.vermelho}`, borderRadius: 8, color: msg.startsWith("✓") ? "#7fe0a6" : "#f0a09c", fontSize: 13 }}>{msg}</div>}
-              <p style={{ fontSize: 12, color: C.cinza, marginTop: 12, marginBottom: 0 }}>A aluna entra escolhendo o nome na lista e digitando a senha. Turma: {alunos.length}/12 (teto 15).</p>
+              <p style={{ fontSize: 12, color: C.cinza, marginTop: 12, marginBottom: 0 }}>O aluno entra escolhendo o nome na lista e digitando a senha. Turma: {alunos.length} (teto 15).</p>
             </div>
 
             <h3 style={{ fontFamily: "Playfair Display, serif", fontSize: 17, fontWeight: 700, margin: "0 0 12px" }}>Alunos cadastrados</h3>
@@ -3648,11 +3742,9 @@ function PainelProfessor({ alunos, onSair, onRecarregar }) {
             ) : (
               <div style={{ display: "grid", gap: 10 }}>
                 {alunos.map((a) => (
-                  <div key={a.codigo} style={{ ...card, padding: 14, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                  <div key={a.codigo} style={{ ...card, padding: 14, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                      <div style={{ width: 38, height: 38, borderRadius: "50%", background: `linear-gradient(135deg, ${C.dourado}, ${C.marrom})`, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, color: C.preto, fontSize: 13 }}>
-                        {a.nome.split(" ").map((n) => n[0]).slice(0, 2).join("")}
-                      </div>
+                      <Iniciais nome={a.nome} size={38} />
                       <div>
                         <div style={{ fontWeight: 700, fontSize: 14.5 }}>{a.nome}</div>
                         <div style={{ fontSize: 12, color: C.cinza, letterSpacing: ".03em" }}>Senha: <span style={{ color: C.dourado, fontWeight: 700 }}>{a.senha || "—"}</span></div>
@@ -3670,6 +3762,231 @@ function PainelProfessor({ alunos, onSair, onRecarregar }) {
   );
 }
 
+// Detalhe de um aluno: acertos por tema, acessos por dia e materiais abertos
+function DetalheAluno({ aluno: a, eixos, uso }) {
+  const dias = Object.entries(uso.dias || {}).sort((x, y) => y[0].localeCompare(x[0])).slice(0, 14);
+  const abertos = Object.values(uso.abertos || {}).sort((x, y) => (y.ultimo || 0) - (x.ultimo || 0));
+  const comQuestoes = eixos.filter((e) => e.qFeitas > 0);
+  const avaliaveis = eixos.filter((e) => e.qFeitas >= MIN_AVALIAR);
+  const forte = avaliaveis.length ? avaliaveis.reduce((m, e) => (e.pctAcerto > m.pctAcerto ? e : m)) : null;
+  const fraco = avaliaveis.length > 1 ? avaliaveis.reduce((m, e) => (e.pctAcerto < m.pctAcerto ? e : m)) : null;
+  const naoIniciados = eixos.filter((e) => e.qFeitas === 0 && e.peso === "alto");
+  const bloco = { background: C.preto, border: `1px solid ${C.marrom}`, borderRadius: 10, padding: "14px 15px" };
+
+  return (
+    <div style={{ borderTop: `1px solid ${C.marrom}`, background: C.preto2, padding: "16px 16px 18px", display: "grid", gap: 14 }}>
+      {/* resumo */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8 }}>
+        {[
+          ["Cadastrado em", a.criadoEm ? fmtData(a.criadoEm) : "—"],
+          ["Primeiro acesso", a.primeiroAcesso ? fmtDataHora(a.primeiroAcesso) : "—"],
+          ["Último acesso", fmtDataHora(a.ultimoAcesso)],
+          ["Tempo na semana", fmtMin(a.minSemana)],
+          ["Tempo total", fmtMin(a.minTotal)],
+          ["Horas no diário", a.hDiarioSemana ? `${a.hDiarioSemana.toFixed(1).replace(".0", "")}h na semana` : "não preencheu"],
+        ].map(([t, v]) => (
+          <div key={t} style={{ ...bloco, padding: "10px 12px" }}>
+            <div style={{ fontSize: 10, color: C.cinza, letterSpacing: ".08em", textTransform: "uppercase" }}>{t}</div>
+            <div style={{ fontSize: 13.5, fontWeight: 700, color: C.creme, marginTop: 3 }}>{v}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* leitura rápida */}
+      {(comQuestoes.length > 0 || naoIniciados.length > 0) && (
+        <div style={bloco}>
+          <div style={tituloSecao}>Leitura rápida</div>
+          <div style={{ fontSize: 12.5, lineHeight: 1.65 }}>
+            {forte && <div>• Melhor desempenho: <b style={{ color: C.verde }}>{forte.nome}</b> ({forte.pctAcerto}% em {forte.qFeitas} questões)</div>}
+            {fraco && fraco.id !== forte.id && <div>• Precisa de atenção: <b style={{ color: "#f0a09c" }}>{fraco.nome}</b> ({fraco.pctAcerto}% em {fraco.qFeitas} questões)</div>}
+            {!avaliaveis.length && comQuestoes.length > 0 && <div style={{ color: C.cinza }}>• Ainda poucas questões por módulo — com {MIN_AVALIAR}+ num módulo a leitura fica confiável.</div>}
+            {naoIniciados.length > 0 && <div>• Ainda não começou (peso alto): <b style={{ color: C.douradoClaro }}>{naoIniciados.map((e) => e.curto).join(", ")}</b></div>}
+          </div>
+        </div>
+      )}
+
+      {/* acertos por tema */}
+      <div style={bloco}>
+        <div style={tituloSecao}>Acertos por tema</div>
+        <div style={{ display: "grid", gap: 10 }}>
+          {eixos.map((e) => (
+            <div key={e.id}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12.5, marginBottom: 3, flexWrap: "wrap" }}>
+                <span style={{ fontWeight: 700, color: e.qFeitas ? C.creme : C.cinza }}>{e.nome}</span>
+                <span style={{ color: C.cinza, whiteSpace: "nowrap" }}>
+                  {e.qFeitas ? <><b style={{ color: corPct(e.pctAcerto, e.qFeitas) }}>{e.qAcertos} de {e.qFeitas} ({e.pctAcerto}%)</b> · fez {e.pctFeito}% do banco</> : "não começou"}
+                </span>
+              </div>
+              <div style={{ height: 7, background: C.marrom, borderRadius: 4, overflow: "hidden" }}>
+                <div style={{ height: "100%", width: `${e.qFeitas ? e.pctAcerto : 0}%`, background: corPct(e.pctAcerto, e.qFeitas), borderRadius: 4 }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* acessos por dia */}
+      <div style={bloco}>
+        <div style={tituloSecao}>Dias de acesso e o que estudou</div>
+        {dias.length === 0 ? (
+          <div style={{ fontSize: 12.5, color: C.cinza }}>Nenhum acesso registrado desde {fmtData(USO_INICIO)}.</div>
+        ) : (
+          <div style={{ display: "grid", gap: 8 }}>
+            {dias.map(([d, v]) => (
+              <div key={d} style={{ borderBottom: `1px solid ${C.marrom}`, paddingBottom: 8 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", fontSize: 12.5 }}>
+                  <span><b>{fmtData(d)}</b> <span style={{ color: C.cinza }}>({diaSemana(d)})</span> · entrou {fmtHora(v.entrada)} · saiu {fmtHora(v.saida)}</span>
+                  <span style={{ color: C.douradoClaro, fontWeight: 700 }}>{fmtMin(v.minutos)}</span>
+                </div>
+                {v.temas && Object.keys(v.temas).length > 0 && (
+                  <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 5 }}>
+                    {Object.entries(v.temas).map(([eixoId, t]) => (
+                      <span key={eixoId} style={{ fontSize: 11, background: C.preto2, border: `1px solid ${C.marrom}`, borderRadius: 20, padding: "2px 9px", color: C.creme }}>
+                        {(EIXOS.find((e) => e.id === eixoId) || {}).curto || eixoId}: {t.acertos}/{t.feitas}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* materiais abertos */}
+      <div style={bloco}>
+        <div style={tituloSecao}>Materiais e aulas que abriu</div>
+        {abertos.length === 0 ? (
+          <div style={{ fontSize: 12.5, color: C.cinza }}>Ainda não abriu nenhum e-book ou vídeo (desde {fmtData(USO_INICIO)}).</div>
+        ) : (
+          <div style={{ display: "grid", gap: 6 }}>
+            {abertos.map((m, i) => (
+              <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12.5, flexWrap: "wrap" }}>
+                <span>{m.tipo === "video" ? "▶" : "▤"} {m.titulo}</span>
+                <span style={{ color: C.cinza }}>{m.vezes}x · último {fmtDataHora(m.ultimo)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Cadastro de vídeos e PDFs novos pela professora (fica salvo no Firebase)
+function GerenciarMateriais() {
+  const [mat, setMat] = useState({ videos: [], pdfs: [] });
+  const [tipo, setTipo] = useState("video");
+  const [titulo, setTitulo] = useState("");
+  const [eixo, setEixo] = useState("");
+  const [link, setLink] = useState("");
+  const [data, setData] = useState(hoje());
+  const [dur, setDur] = useState("");
+  const [desc, setDesc] = useState("");
+  const [msg, setMsg] = useState("");
+  useEffect(() => { carregarMateriais().then(setMat); }, []);
+
+  async function publicar() {
+    setMsg("");
+    if (!titulo.trim() || !link.trim()) { setMsg("Preencha pelo menos o título e o link."); return; }
+    if (!/^https?:\/\//i.test(link.trim())) { setMsg("O link precisa começar com https://"); return; }
+    const item = { id: `${tipo === "video" ? "v" : "p"}_${Date.now()}`, titulo: titulo.trim(), eixo, link: link.trim(), data, desc: desc.trim(), criadoEm: Date.now() };
+    if (tipo === "video") item.dur = dur.trim();
+    const novo = tipo === "video" ? { ...mat, videos: [...mat.videos, item] } : { ...mat, pdfs: [...mat.pdfs, item] };
+    await sSet("materiais", novo);
+    setMat(novo);
+    setTitulo(""); setLink(""); setDur(""); setDesc("");
+    const aviso = tipo === "video" && !linkEmbed(item.link) ? " (esse link vai abrir numa aba nova, sem o player com marca d'água)" : "";
+    setMsg(`✓ "${item.titulo}" publicado para a turma${aviso}`);
+  }
+  async function apagar(t, id) {
+    if (!window.confirm("Tirar este material do portal?")) return;
+    const novo = { ...mat, [t]: mat[t].filter((x) => x.id !== id) };
+    await sSet("materiais", novo); setMat(novo);
+  }
+  const lbl = { fontSize: 12, color: C.cinza, display: "block", marginBottom: 6 };
+  const itens = [...mat.videos.map((x) => ({ ...x, t: "videos" })), ...mat.pdfs.map((x) => ({ ...x, t: "pdfs" }))].sort((x, y) => (y.criadoEm || 0) - (x.criadoEm || 0));
+
+  return (
+    <div>
+      <div style={{ ...card, marginBottom: 18 }}>
+        <h2 style={h2Painel}>Publicar material novo</h2>
+        <p style={{ color: C.cinza, fontSize: 13, margin: "0 0 16px" }}>Aparece na hora para todos os alunos: vídeo em <b style={{ color: C.creme }}>Aulas Gravadas</b>, PDF em <b style={{ color: C.creme }}>Biblioteca → Materiais novos</b>.</p>
+
+        <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+          {[["video", "▶ Vídeo / aula"], ["pdf", "▤ PDF / e-book"]].map(([k, v]) => (
+            <button key={k} onClick={() => { setTipo(k); setMsg(""); }} style={{ flex: 1, background: tipo === k ? C.dourado : "transparent", color: tipo === k ? C.preto : C.cinza, border: `1px solid ${tipo === k ? C.dourado : "#5a3d26"}`, borderRadius: 8, padding: 10, fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "Lato, sans-serif" }}>{v}</button>
+          ))}
+        </div>
+
+        <div style={{ display: "grid", gap: 12 }}>
+          <div>
+            <label style={lbl}>Título *</label>
+            <input style={inputStyle} placeholder={tipo === "video" ? "Ex.: Mentoria 1 — Como estudar para a prova" : "Ex.: Resumo de Urgência e Emergência"} value={titulo} onChange={(e) => setTitulo(e.target.value)} />
+          </div>
+          <div>
+            <label style={lbl}>Link * {tipo === "video" ? "(Canva, YouTube ou Google Drive)" : "(Google Drive ou outro link do PDF)"}</label>
+            <input style={inputStyle} placeholder="Cole aqui o link copiado" value={link} onChange={(e) => setLink(e.target.value)} />
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 }}>
+            <div>
+              <label style={lbl}>Módulo</label>
+              <select style={{ ...inputStyle, cursor: "pointer" }} value={eixo} onChange={(e) => setEixo(e.target.value)}>
+                <option value="">Mentoria / geral</option>
+                {EIXOS.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}
+              </select>
+            </div>
+            <div>
+              <label style={lbl}>Data da aula</label>
+              <input type="date" style={inputStyle} value={data} onChange={(e) => setData(e.target.value)} />
+            </div>
+            {tipo === "video" && (
+              <div>
+                <label style={lbl}>Duração (opcional)</label>
+                <input style={inputStyle} placeholder="Ex.: 1h30" value={dur} onChange={(e) => setDur(e.target.value)} />
+              </div>
+            )}
+          </div>
+          <div>
+            <label style={lbl}>Descrição curta (opcional)</label>
+            <input style={inputStyle} placeholder="Ex.: Revisão dos temas que mais caem na banca" value={desc} onChange={(e) => setDesc(e.target.value)} />
+          </div>
+          <button style={btnOuro} onClick={publicar}>Publicar para a turma</button>
+        </div>
+        {msg && <div style={{ marginTop: 14, padding: "10px 12px", background: msg.startsWith("✓") ? "#12321f" : "#321413", border: `1px solid ${msg.startsWith("✓") ? C.verde : C.vermelho}`, borderRadius: 8, color: msg.startsWith("✓") ? "#7fe0a6" : "#f0a09c", fontSize: 13 }}>{msg}</div>}
+      </div>
+
+      <div style={{ ...card, marginBottom: 18, background: `linear-gradient(135deg, ${C.cardBg}, ${C.preto2})` }}>
+        <div style={tituloSecao}>Como pegar o link certo</div>
+        <div style={{ fontSize: 12.5, color: "#cfc7bd", lineHeight: 1.65 }}>
+          <b style={{ color: C.creme }}>Vídeo no Canva:</b> abra o vídeo → <b>Compartilhar</b> → em "Acesso", escolha <b>Qualquer pessoa com o link</b> → <b>Copiar link</b> → cole aqui.<br />
+          <b style={{ color: C.creme }}>PDF no Google Drive:</b> envie o PDF para o Drive → toque nos 3 pontinhos → <b>Compartilhar</b> → "Qualquer pessoa com o link" → <b>Copiar link</b> → cole aqui.<br />
+          Se o link ficar restrito, o aluno não consegue abrir.
+        </div>
+      </div>
+
+      <h3 style={{ fontFamily: "Playfair Display, serif", fontSize: 17, fontWeight: 700, margin: "0 0 12px" }}>Publicados ({itens.length})</h3>
+      {itens.length === 0 ? (
+        <div style={{ ...card, color: C.cinza, fontSize: 13, textAlign: "center" }}>Nenhum material novo ainda. Os 14 e-books dos eixos continuam na Biblioteca normalmente.</div>
+      ) : (
+        <div style={{ display: "grid", gap: 9 }}>
+          {itens.map((m) => (
+            <div key={m.id} style={{ ...card, padding: 13, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <div style={{ fontSize: 18, color: C.dourado, width: 22, textAlign: "center" }}>{m.t === "videos" ? "▶" : "▤"}</div>
+              <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>{m.titulo}</div>
+                <div style={{ fontSize: 11.5, color: C.cinza }}>{(EIXOS.find((e) => e.id === m.eixo) || {}).curto || "Mentoria / geral"} · {fmtData(m.data)}</div>
+              </div>
+              <a href={m.link} target="_blank" rel="noreferrer" style={{ fontSize: 12, color: C.douradoClaro }}>testar ↗</a>
+              <button onClick={() => apagar(m.t, m.id)} style={{ background: "transparent", border: `1px solid ${C.vermelho}`, color: "#f0a09c", borderRadius: 7, padding: "5px 11px", fontSize: 12, cursor: "pointer", fontFamily: "Lato, sans-serif" }}>Tirar</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ============ PORTAL DO ALUNO ============
 function PortalAluno({ aluno, onSair, onRecarregar }) {
   const [aba, setAba] = useState("inicio");
@@ -3681,6 +3998,47 @@ function PortalAluno({ aluno, onSair, onRecarregar }) {
   const [dRevelar, setDRevelar] = useState(false);
   const [dRascunho, setDRascunho] = useState("");
   const chave = `prog_${aluno.codigo}`;
+
+  // Materiais novos cadastrados pela professora (vídeos e PDFs)
+  const [extras, setExtras] = useState({ videos: [], pdfs: [] });
+  useEffect(() => { carregarMateriais().then(setExtras); }, []);
+
+  // ── Registro de acesso e tempo de estudo ──
+  const abaRef = React.useRef("inicio");
+  useEffect(() => { abaRef.current = aba; }, [aba]);
+  useEffect(() => {
+    let vivo = true;
+    let ultimaInteracao = Date.now();
+    const mexeu = () => { ultimaInteracao = Date.now(); };
+    const eventos = ["click", "keydown", "scroll", "touchstart", "mousemove"];
+    eventos.forEach((ev) => window.addEventListener(ev, mexeu, { passive: true }));
+    (async () => {
+      const u = (await sGet(`uso_${aluno.codigo}`)) || usoVazio();
+      if (!vivo) return;
+      u.dias = u.dias || {}; u.abertos = u.abertos || {}; u.abas = u.abas || {};
+      const d = diaUso(u, hoje());
+      d.acessos += 1; d.saida = Date.now();
+      u.primeiroAcesso = u.primeiroAcesso || Date.now();
+      u.ultimoAcesso = Date.now();
+      _uso = u; _usoChave = `uso_${aluno.codigo}`;
+      await usoSalvar();
+    })();
+    const timer = setInterval(async () => {
+      if (!_uso || document.visibilityState !== "visible") return;
+      const tolerancia = abaRef.current === "aulas" ? 90 * 60000 : 5 * 60000;
+      if (Date.now() - ultimaInteracao > tolerancia) return; // parado: não conta
+      const d = diaUso(_uso, hoje());
+      d.minutos += 1; d.saida = Date.now();
+      _uso.ultimoAcesso = Date.now();
+      _uso.abas[abaRef.current] = (_uso.abas[abaRef.current] || 0) + 1;
+      await usoSalvar();
+    }, 60000);
+    return () => {
+      vivo = false; clearInterval(timer);
+      eventos.forEach((ev) => window.removeEventListener(ev, mexeu));
+      _uso = null; _usoChave = null;
+    };
+  }, [aluno.codigo]);
 
   const carregar = useCallback(async () => {
     const p = await sGet(chave) || { respostas: {}, aulasFeitas: {}, diario: {}, atividade: {} };
@@ -3704,6 +4062,7 @@ function PortalAluno({ aluno, onSair, onRecarregar }) {
     setEscolha(i);
     const novo = { ...prog, respostas: { ...prog.respostas, [qAtual.id]: i === qAtual.correta } };
     await salvar(novo);
+    registrarQuestaoUso(qAtual.eixo, i === qAtual.correta);
   }
   function proxima() { setEscolha(null); setQIdx((i) => (i + 1) % bancoFiltrado.length); }
 
@@ -3824,7 +4183,7 @@ function PortalAluno({ aluno, onSair, onRecarregar }) {
 
             {/* atalho do Manual — some depois que a aluna já engajou */}
             {aulasFeitas < 3 && (
-              <a href="Resifriends_Manual_do_Aluno.pdf" target="_blank" rel="noreferrer"
+              <a href="Resifriends_Manual_do_Aluno.pdf" target="_blank" rel="noreferrer" onClick={() => registrarAbertura("pdf", "Resifriends_Manual_do_Aluno.pdf", "Manual do Aluno")}
                 style={{ ...card, display: "flex", alignItems: "center", gap: 14, marginBottom: 22,
                   textDecoration: "none", border: `1px solid ${C.dourado}66`, transition: "all .2s" }}
                 onMouseEnter={(e) => { e.currentTarget.style.borderColor = C.dourado; }}
@@ -3852,7 +4211,7 @@ function PortalAluno({ aluno, onSair, onRecarregar }) {
         )}
 
         {aba === "aulas" && (
-          <AulasGravadas nomeAluno={aluno.nome} />
+          <AulasGravadas nomeAluno={aluno.nome} videos={extras.videos} />
         )}
 
         {aba === "biblioteca" && (
@@ -3874,7 +4233,7 @@ function PortalAluno({ aluno, onSair, onRecarregar }) {
               </div>
               <div style={{ display: "grid", gap: 8 }}>
                 {MATERIAL_CURSO.map((m) => (
-                  <a key={m.arq} href={m.arq} target="_blank" rel="noreferrer"
+                  <a key={m.arq} href={m.arq} target="_blank" rel="noreferrer" onClick={() => registrarAbertura("pdf", m.arq, m.titulo)}
                     style={{ display: "flex", gap: 12, alignItems: "flex-start", background: "#3A2517",
                       border: `1px solid ${C.marrom}`, borderRadius: 8, padding: "12px 14px",
                       textDecoration: "none", transition: "all .2s" }}
@@ -3892,6 +4251,36 @@ function PortalAluno({ aluno, onSair, onRecarregar }) {
               </div>
             </div>
 
+            {/* Materiais novos — cadastrados pela professora no painel */}
+            {extras.pdfs.length > 0 && (
+              <div style={{ ...card, border: `1px solid ${C.dourado}`, marginBottom: 16 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
+                  <span style={{ fontFamily: "Playfair Display, serif", fontSize: 16, fontWeight: 700 }}>Materiais novos</span>
+                  <span style={{ background: C.verde, color: "#fff", fontSize: 9.5, fontWeight: 800, padding: "2px 8px",
+                    borderRadius: 3, letterSpacing: ".05em", textTransform: "uppercase" }}>Novidade</span>
+                </div>
+                <div style={{ display: "grid", gap: 8 }}>
+                  {[...extras.pdfs].reverse().map((m) => {
+                    const eixo = EIXOS.find((e) => e.id === m.eixo);
+                    return (
+                      <a key={m.id} href={linkPdf(m.link)} target="_blank" rel="noreferrer" onClick={() => registrarAbertura("pdf", m.id, m.titulo)}
+                        style={{ display: "flex", gap: 12, alignItems: "flex-start", background: "#3A2517",
+                          border: `1px solid ${C.marrom}`, borderRadius: 8, padding: "12px 14px", textDecoration: "none" }}>
+                        <div style={{ width: 34, height: 44, borderRadius: 3, background: `linear-gradient(135deg, ${C.dourado}, ${C.marrom})`,
+                          display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: 16, color: C.preto }}>▤</div>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          {eixo && <div style={{ fontSize: 10.5, color: C.dourado, letterSpacing: ".12em", textTransform: "uppercase", marginBottom: 2 }}>{eixo.curto}</div>}
+                          <div style={{ fontFamily: "Playfair Display, serif", fontSize: 15, fontWeight: 700, color: C.creme }}>{m.titulo}</div>
+                          {m.desc && <div style={{ fontSize: 11.5, color: C.cinza, lineHeight: 1.45, marginTop: 3 }}>{m.desc}</div>}
+                          <div style={{ fontSize: 10.5, color: C.douradoClaro, marginTop: 4, letterSpacing: ".04em" }}>PDF · abrir ↗</div>
+                        </div>
+                      </a>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div style={{ display: "grid", gap: 16 }}>
               {EIXOS.filter((e) => e.ebooks && e.ebooks.length).map((e) => (
                 <div key={e.id} style={{ ...card, border: e.bonus ? `1px solid ${C.dourado}66` : card.border }}>
@@ -3901,7 +4290,7 @@ function PortalAluno({ aluno, onSair, onRecarregar }) {
                   </div>
                   <div style={{ display: "grid", gap: 8 }}>
                     {e.ebooks.map((eb) => (
-                      <a key={eb.arq} href={eb.arq} target="_blank" rel="noreferrer"
+                      <a key={eb.arq} href={eb.arq} target="_blank" rel="noreferrer" onClick={() => registrarAbertura("pdf", eb.arq, eb.titulo)}
                         style={{ display: "flex", gap: 12, alignItems: "flex-start", background: "#3A2517",
                           border: `1px solid ${C.marrom}`, borderRadius: 8, padding: "12px 14px",
                           textDecoration: "none", transition: "all .2s" }}
@@ -3965,7 +4354,7 @@ function PortalAluno({ aluno, onSair, onRecarregar }) {
                         </div>
                         <div style={{ display: "grid", gap: 8 }}>
                           {e.ebooks.map((eb) => (
-                            <a key={eb.arq} href={eb.arq} target="_blank" rel="noreferrer"
+                            <a key={eb.arq} href={eb.arq} target="_blank" rel="noreferrer" onClick={() => registrarAbertura("pdf", eb.arq, eb.titulo)}
                               style={{ display: "flex", gap: 12, alignItems: "flex-start", background: "#3A2517",
                                 border: `1px solid ${C.marrom}`, borderRadius: 8, padding: "11px 13px",
                                 textDecoration: "none", transition: "all .2s" }}
@@ -4270,14 +4659,23 @@ function PortalAluno({ aluno, onSair, onRecarregar }) {
   );
 }
 
-function AulasGravadas({ nomeAluno }) {
+function AulasGravadas({ nomeAluno, videos }) {
   const [aulaAtiva, setAulaAtiva] = useState(null);
+  const lista = [...(videos || [])].reverse(); // mais recentes primeiro
+  const embed = aulaAtiva ? linkEmbed(aulaAtiva.link) : null;
+
+  function abrir(a) {
+    registrarAbertura("video", a.id, a.titulo);
+    if (linkEmbed(a.link)) setAulaAtiva(a);
+    else window.open(a.link, "_blank", "noopener");
+  }
+
   return (
     <div>
       <h2 style={{ fontFamily: "Playfair Display, serif", fontSize: 24, fontWeight: 800, margin: "0 0 4px" }}>Aulas Gravadas</h2>
       <p style={{ color: C.cinza, fontSize: 13.5, margin: "0 0 20px" }}>Reveja as aulas quando quiser. Conteúdo exclusivo da turma — não compartilhe.</p>
 
-      {aulaAtiva ? (
+      {aulaAtiva && embed ? (
         <div>
           <button onClick={() => setAulaAtiva(null)} style={{ background: "transparent", border: `1px solid ${C.dourado}`, color: C.dourado, borderRadius: 8, padding: "7px 14px", fontSize: 13, cursor: "pointer", fontFamily: "Lato, sans-serif", marginBottom: 16 }}>← Voltar às aulas</button>
           <div style={{ ...card, padding: 0, overflow: "hidden" }}>
@@ -4285,9 +4683,9 @@ function AulasGravadas({ nomeAluno }) {
             <div style={{ position: "relative", width: "100%", paddingTop: "56.25%", background: "#000" }}>
               <iframe
                 title={aulaAtiva.titulo}
-                src={`https://www.youtube-nocookie.com/embed/${aulaAtiva.videoId}?rel=0&modestbranding=1&iv_load_policy=3`}
+                src={embed}
                 style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%", border: "none" }}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
                 allowFullScreen
               />
               {/* MARCA D'ÁGUA — nome do aluno, discreta mas visível, identifica quem vazar */}
@@ -4301,26 +4699,36 @@ function AulasGravadas({ nomeAluno }) {
               </div>
             </div>
             <div style={{ padding: 18 }}>
-              <div style={{ fontSize: 11, color: C.dourado, letterSpacing: ".12em", textTransform: "uppercase", marginBottom: 4 }}>{aulaAtiva.eixo}</div>
+              <div style={{ fontSize: 11, color: C.dourado, letterSpacing: ".12em", textTransform: "uppercase", marginBottom: 4 }}>{(EIXOS.find((e) => e.id === aulaAtiva.eixo) || {}).curto || "Mentoria"}</div>
               <div style={{ fontFamily: "Playfair Display, serif", fontSize: 19, fontWeight: 700 }}>{aulaAtiva.titulo}</div>
-              <div style={{ fontSize: 12.5, color: C.cinza, marginTop: 4 }}>{aulaAtiva.dur} · aula de {aulaAtiva.data}</div>
+              <div style={{ fontSize: 12.5, color: C.cinza, marginTop: 4 }}>
+                {[aulaAtiva.dur, aulaAtiva.data && `aula de ${fmtData(aulaAtiva.data)}`].filter(Boolean).join(" · ")}
+              </div>
+              {aulaAtiva.desc && <div style={{ fontSize: 13, color: "#cfc7bd", marginTop: 8, lineHeight: 1.5 }}>{aulaAtiva.desc}</div>}
+              <a href={aulaAtiva.link} target="_blank" rel="noreferrer" style={{ display: "inline-block", marginTop: 10, fontSize: 12.5, color: C.douradoClaro }}>
+                O vídeo não carregou? Abrir em outra aba ↗
+              </a>
             </div>
           </div>
           <div style={{ marginTop: 14, padding: "12px 15px", background: "#3A2517", border: "1px solid #5a3d26", borderRadius: 10, fontSize: 12.5, color: C.cinza, lineHeight: 1.5 }}>
             🔒 Este vídeo é exclusivo da turma e está identificado com o seu nome. O compartilhamento é rastreável e proibido.
           </div>
         </div>
+      ) : lista.length === 0 ? (
+        <div style={{ ...card, textAlign: "center", color: C.cinza }}>
+          As aulas gravadas vão aparecer aqui assim que a professora publicar. 🎬
+        </div>
       ) : (
         <div style={{ display: "grid", gap: 12 }}>
-          {AULAS_GRAVADAS.map((a) => (
-            <div key={a.id} onClick={() => setAulaAtiva(a)} style={{ ...card, padding: 15, display: "flex", alignItems: "center", gap: 15, cursor: "pointer" }}>
+          {lista.map((a) => (
+            <div key={a.id} onClick={() => abrir(a)} style={{ ...card, padding: 15, display: "flex", alignItems: "center", gap: 15, cursor: "pointer" }}>
               <div style={{ width: 54, height: 54, borderRadius: 10, background: `linear-gradient(135deg, ${C.dourado}, ${C.marrom})`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                 <span style={{ color: C.preto, fontSize: 20 }}>▶</span>
               </div>
               <div style={{ flex: 1 }}>
-                <div style={{ fontSize: 10.5, color: C.dourado, letterSpacing: ".12em", textTransform: "uppercase", marginBottom: 3 }}>{a.eixo}</div>
+                <div style={{ fontSize: 10.5, color: C.dourado, letterSpacing: ".12em", textTransform: "uppercase", marginBottom: 3 }}>{(EIXOS.find((e) => e.id === a.eixo) || {}).curto || "Mentoria"}</div>
                 <div style={{ fontFamily: "Playfair Display, serif", fontSize: 16, fontWeight: 700 }}>{a.titulo}</div>
-                <div style={{ fontSize: 12, color: C.cinza, marginTop: 2 }}>{a.dur} · {a.data}</div>
+                <div style={{ fontSize: 12, color: C.cinza, marginTop: 2 }}>{[a.dur, a.data && fmtData(a.data)].filter(Boolean).join(" · ")}</div>
               </div>
             </div>
           ))}
