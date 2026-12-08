@@ -3108,6 +3108,26 @@ const MATERIAL_CURSO = [
     desc: "Como o curso funciona, seu portal e sua biblioteca, o método de estudo, sua rotina semanal, os macetes da banca e a estratégia para o dia da prova." },
 ];
 
+// ============ CADERNOS, SIMULADOS E ATUALIZAÇÕES (PDFs no repositório) ============
+const MATERIAIS_COMPLEMENTARES = [
+  { arq: "Resifriends_Caderno_Fundamentos.pdf", tipo: "Caderno de questões", eixo: "semio", titulo: "Fundamentos de Enfermagem", pag: 15,
+    desc: "25 questões no estilo das bancas para resolver antes da aula." },
+  { arq: "Resifriends_Caderno_Clinica_Medica.pdf", tipo: "Caderno de questões", eixo: "sistemas", titulo: "Clínica Médica e Saúde do Adulto", pag: 14,
+    desc: "25 questões no estilo das bancas para resolver antes da aula." },
+  { arq: "Resifriends_Caderno_Saude_da_Mulher.pdf", tipo: "Caderno de questões", eixo: "ciclos", titulo: "Saúde da Mulher", pag: 11,
+    desc: "18 questões no estilo das bancas: pré-natal, parto, puerpério, rastreamentos e planejamento familiar." },
+  { arq: "Resifriends_Caderno_Processo_de_Enfermagem_FGV.pdf", tipo: "Caderno de questões · bônus", eixo: "etica", titulo: "Processo de Enfermagem", pag: 27,
+    desc: "24 questões inéditas no estilo FGV, com gabarito comentado (COFEN 736/2024)." },
+  { arq: "Resifriends_Simulado_PE_e_Legislacao.pdf", tipo: "Simulado", eixo: "etica", titulo: "Processo de Enfermagem e Legislação", pag: 13,
+    desc: "SAE, Lei do Exercício Profissional e Resoluções do Cofen." },
+  { arq: "Resifriends_Questoes_Comentadas_Boa_Vista_CEBRASPE_2025.pdf", tipo: "Questões comentadas", eixo: "", titulo: "Enfermeiro · Prefeitura de Boa Vista/RR (CEBRASPE 2025)", pag: 27,
+    desc: "20 questões de conhecimentos específicos da prova real, com gabarito oficial e resolução comentada." },
+  { arq: "Resifriends_IRAS_Atencao_Obstetrica.pdf", tipo: "Atualização", eixo: "seg", titulo: "IRAS na Atenção Obstétrica", pag: 34,
+    desc: "Resumo estratégico do manual da Anvisa sobre infecções relacionadas à assistência na atenção obstétrica." },
+  { arq: "Resifriends_Enfermagem_com_IA.pdf", tipo: "E-book", eixo: "", titulo: "Enfermagem com IA — Reconstruindo Saberes", pag: 63,
+    desc: "Como usar a inteligência artificial para estudar com autonomia e raciocínio clínico." },
+];
+
 // ============ STORAGE HELPERS (FIREBASE) ============
 // O progresso das alunas é salvo no Firebase Firestore, na nuvem.
 // Assim o progresso segue a aluna em qualquer aparelho, e a professora
@@ -4280,6 +4300,32 @@ function PortalAluno({ aluno, onSair, onRecarregar }) {
                 </div>
               </div>
             )}
+
+            {/* Cadernos de questões, simulados e atualizações */}
+            <div style={{ ...card, marginBottom: 16 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
+                <span style={{ fontFamily: "Playfair Display, serif", fontSize: 16, fontWeight: 700 }}>Cadernos de questões, simulados e atualizações</span>
+              </div>
+              <div style={{ display: "grid", gap: 8 }}>
+                {MATERIAIS_COMPLEMENTARES.map((m) => {
+                  const eixo = EIXOS.find((e) => e.id === m.eixo);
+                  return (
+                    <a key={m.arq} href={m.arq} target="_blank" rel="noreferrer" onClick={() => registrarAbertura("pdf", m.arq, m.titulo)}
+                      style={{ display: "flex", gap: 12, alignItems: "flex-start", background: "#3A2517",
+                        border: `1px solid ${C.marrom}`, borderRadius: 8, padding: "12px 14px", textDecoration: "none" }}>
+                      <div style={{ width: 34, height: 44, borderRadius: 3, background: `linear-gradient(135deg, ${C.dourado}, ${C.marrom})`,
+                        display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: 16, color: C.preto }}>▤</div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 10.5, color: C.dourado, letterSpacing: ".12em", textTransform: "uppercase", marginBottom: 2 }}>{m.tipo}{eixo ? ` · ${eixo.curto}` : ""}</div>
+                        <div style={{ fontFamily: "Playfair Display, serif", fontSize: 15, fontWeight: 700, color: C.creme }}>{m.titulo}</div>
+                        <div style={{ fontSize: 11.5, color: C.cinza, lineHeight: 1.45, marginTop: 3 }}>{m.desc}</div>
+                        <div style={{ fontSize: 10.5, color: C.douradoClaro, marginTop: 4, letterSpacing: ".04em" }}>{m.pag} páginas · PDF · abrir ↗</div>
+                      </div>
+                    </a>
+                  );
+                })}
+              </div>
+            </div>
 
             <div style={{ display: "grid", gap: 16 }}>
               {EIXOS.filter((e) => e.ebooks && e.ebooks.length).map((e) => (
