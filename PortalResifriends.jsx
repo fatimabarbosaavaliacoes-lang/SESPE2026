@@ -3103,10 +3103,7 @@ const BANCO = [
 ];
 
 // ============ MATERIAL DO CURSO ============
-const MATERIAL_CURSO = [
-  { arq: "Resifriends_Manual_do_Aluno.pdf", titulo: "Manual do Aluno", pag: 24,
-    desc: "Como o curso funciona, seu portal e sua biblioteca, o método de estudo, sua rotina semanal, os macetes da banca e a estratégia para o dia da prova." },
-];
+const MATERIAL_CURSO = []; // Manual do Aluno já entregue diretamente aos alunos
 
 // ============ CADERNOS, SIMULADOS E ATUALIZAÇÕES (PDFs no repositório) ============
 const MATERIAIS_COMPLEMENTARES = [
@@ -4201,23 +4198,7 @@ function PortalAluno({ aluno, onSair, onRecarregar }) {
               </div>
             </div>
 
-            {/* atalho do Manual — some depois que a aluna já engajou */}
-            {aulasFeitas < 3 && (
-              <a href="Resifriends_Manual_do_Aluno.pdf" target="_blank" rel="noreferrer" onClick={() => registrarAbertura("pdf", "Resifriends_Manual_do_Aluno.pdf", "Manual do Aluno")}
-                style={{ ...card, display: "flex", alignItems: "center", gap: 14, marginBottom: 22,
-                  textDecoration: "none", border: `1px solid ${C.dourado}66`, transition: "all .2s" }}
-                onMouseEnter={(e) => { e.currentTarget.style.borderColor = C.dourado; }}
-                onMouseLeave={(e) => { e.currentTarget.style.borderColor = `${C.dourado}66`; }}>
-                <div style={{ width: 38, height: 48, borderRadius: 3, background: `linear-gradient(135deg, ${C.dourado}, ${C.marrom})`,
-                  display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: 18, color: C.preto }}>▤</div>
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: 10.5, color: C.dourado, letterSpacing: ".16em", textTransform: "uppercase", marginBottom: 3 }}>Comece por aqui</div>
-                  <div style={{ fontFamily: "Playfair Display, serif", fontSize: 17, fontWeight: 700, color: C.creme }}>Manual do Aluno</div>
-                  <div style={{ fontSize: 12, color: C.cinza, marginTop: 2 }}>Como o curso funciona, o método e sua rotina · 24 páginas</div>
-                </div>
-                <span style={{ color: C.douradoClaro, fontSize: 13, flexShrink: 0 }}>abrir ↗</span>
-              </a>
-            )}
+            
 
             <div style={{ ...card, display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 16 }}>
               <div>
@@ -4245,7 +4226,8 @@ function PortalAluno({ aluno, onSair, onRecarregar }) {
             </p>
 
             {/* Material do curso — sempre no topo */}
-            <div style={{ ...card, border: `1px solid ${C.dourado}66`, marginBottom: 16 }}>
+            {MATERIAL_CURSO.length > 0 && (
+<div style={{ ...card, border: `1px solid ${C.dourado}66`, marginBottom: 16 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
                 <span style={{ fontFamily: "Playfair Display, serif", fontSize: 16, fontWeight: 700 }}>Material do curso</span>
                 <span style={{ background: C.dourado, color: C.preto, fontSize: 9.5, fontWeight: 800, padding: "2px 8px",
@@ -4270,6 +4252,7 @@ function PortalAluno({ aluno, onSair, onRecarregar }) {
                 ))}
               </div>
             </div>
+            )}
 
             {/* Materiais novos — cadastrados pela professora no painel */}
             {extras.pdfs.length > 0 && (
