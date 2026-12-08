@@ -3401,7 +3401,7 @@ function TelaLogin({ alunos, onEntrar, onRecarregar }) {
         <div style={{ width: "100%", maxWidth: 400 }}>
           <div style={{ textAlign: "center", marginBottom: 26 }}>
             <img src={LOGO} alt="Resifriends" style={{ width: 180, height: "auto", display: "block", margin: "0 auto 10px" }} />
-            <div style={{ fontSize: 11, color: C.dourado, letterSpacing: ".24em", textTransform: "uppercase", marginTop: 3 }}>Missão Aprovação</div>
+            <div style={{ fontSize: 11, color: C.dourado, letterSpacing: ".2em", textTransform: "uppercase", marginTop: 3, lineHeight: 1.7 }}>Turma SES-PE – Missão Aprovação<br />Mentoria Premium</div>
           </div>
 
           <div style={card}>
@@ -3566,7 +3566,7 @@ function PainelProfessor({ alunos, onSair, onRecarregar }) {
           <img src={LOGO} alt="Resifriends" style={{ height: 58, width: "auto" }} />
           <div>
             <div style={{ fontFamily: "Playfair Display, serif", fontSize: 19, fontWeight: 800 }}>Painel da Professora</div>
-            <div style={{ fontSize: 10.5, color: C.cinza, letterSpacing: ".2em", textTransform: "uppercase" }}>Resifriends · Turma Premium</div>
+            <div style={{ fontSize: 10.5, color: C.cinza, letterSpacing: ".2em", textTransform: "uppercase" }}>Turma SES-PE – Missão Aprovação · Mentoria Premium</div>
           </div>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
@@ -4110,13 +4110,13 @@ function PortalAluno({ aluno, onSair, onRecarregar }) {
         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
           <img src={LOGO} alt="Resifriends" style={{ height: 50, width: "auto" }} />
           <div>
-            <div style={{ fontSize: 10.5, color: C.cinza, letterSpacing: ".22em", textTransform: "uppercase" }}>Missão Aprovação</div>
+            <div style={{ fontSize: 10.5, color: C.cinza, letterSpacing: ".18em", textTransform: "uppercase", lineHeight: 1.6 }}>Turma SES-PE – Missão Aprovação<br />Mentoria Premium</div>
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <div style={{ textAlign: "right" }}>
             <div style={{ fontSize: 13.5, fontWeight: 700 }}>Olá, {primeiroNome}</div>
-            <div style={{ fontSize: 11, color: C.cinza }}>Turma Premium · 2026</div>
+            <div style={{ fontSize: 11, color: C.cinza }}>Mentoria Premium · SES-PE</div>
           </div>
           <div style={{ width: 40, height: 40, borderRadius: "50%", background: `linear-gradient(135deg, ${C.dourado}, ${C.marrom})`, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, color: C.preto, fontSize: 15 }}>{iniciais}</div>
           <button onClick={onSair} style={{ background: "transparent", color: C.cinza, border: "1px solid #5a3d26", borderRadius: 8, padding: "8px 14px", fontSize: 13, cursor: "pointer", fontFamily: "Lato, sans-serif" }}>Sair</button>
