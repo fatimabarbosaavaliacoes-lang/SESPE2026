@@ -3128,6 +3128,11 @@ const MATERIAIS_COMPLEMENTARES = [
     desc: "Como usar a inteligência artificial para estudar com autonomia e raciocínio clínico." },
 ];
 
+// Versão dos PDFs: ao trocar um PDF, mude este número para o celular do aluno
+// baixar o arquivo novo em vez de mostrar a cópia antiga guardada.
+const PDF_VERSAO = "20261208b";
+function pdfUrl(arq) { return `${arq}?v=${PDF_VERSAO}`; }
+
 // ============ STORAGE HELPERS (FIREBASE) ============
 // O progresso das alunas é salvo no Firebase Firestore, na nuvem.
 // Assim o progresso segue a aluna em qualquer aparelho, e a professora
@@ -4203,7 +4208,7 @@ function PortalAluno({ aluno, onSair, onRecarregar }) {
 
             {/* atalho do Manual — some depois que a aluna já engajou */}
             {aulasFeitas < 3 && (
-              <a href="Resifriends_Manual_do_Aluno.pdf" target="_blank" rel="noreferrer" onClick={() => registrarAbertura("pdf", "Resifriends_Manual_do_Aluno.pdf", "Manual do Aluno")}
+              <a href={pdfUrl("Resifriends_Manual_do_Aluno.pdf")} target="_blank" rel="noreferrer" onClick={() => registrarAbertura("pdf", "Resifriends_Manual_do_Aluno.pdf", "Manual do Aluno")}
                 style={{ ...card, display: "flex", alignItems: "center", gap: 14, marginBottom: 22,
                   textDecoration: "none", border: `1px solid ${C.dourado}66`, transition: "all .2s" }}
                 onMouseEnter={(e) => { e.currentTarget.style.borderColor = C.dourado; }}
@@ -4253,7 +4258,7 @@ function PortalAluno({ aluno, onSair, onRecarregar }) {
               </div>
               <div style={{ display: "grid", gap: 8 }}>
                 {MATERIAL_CURSO.map((m) => (
-                  <a key={m.arq} href={m.arq} target="_blank" rel="noreferrer" onClick={() => registrarAbertura("pdf", m.arq, m.titulo)}
+                  <a key={m.arq} href={pdfUrl(m.arq)} target="_blank" rel="noreferrer" onClick={() => registrarAbertura("pdf", m.arq, m.titulo)}
                     style={{ display: "flex", gap: 12, alignItems: "flex-start", background: "#3A2517",
                       border: `1px solid ${C.marrom}`, borderRadius: 8, padding: "12px 14px",
                       textDecoration: "none", transition: "all .2s" }}
@@ -4310,7 +4315,7 @@ function PortalAluno({ aluno, onSair, onRecarregar }) {
                 {MATERIAIS_COMPLEMENTARES.map((m) => {
                   const eixo = EIXOS.find((e) => e.id === m.eixo);
                   return (
-                    <a key={m.arq} href={m.arq} target="_blank" rel="noreferrer" onClick={() => registrarAbertura("pdf", m.arq, m.titulo)}
+                    <a key={m.arq} href={pdfUrl(m.arq)} target="_blank" rel="noreferrer" onClick={() => registrarAbertura("pdf", m.arq, m.titulo)}
                       style={{ display: "flex", gap: 12, alignItems: "flex-start", background: "#3A2517",
                         border: `1px solid ${C.marrom}`, borderRadius: 8, padding: "12px 14px", textDecoration: "none" }}>
                       <div style={{ width: 34, height: 44, borderRadius: 3, background: `linear-gradient(135deg, ${C.dourado}, ${C.marrom})`,
@@ -4336,7 +4341,7 @@ function PortalAluno({ aluno, onSair, onRecarregar }) {
                   </div>
                   <div style={{ display: "grid", gap: 8 }}>
                     {e.ebooks.map((eb) => (
-                      <a key={eb.arq} href={eb.arq} target="_blank" rel="noreferrer" onClick={() => registrarAbertura("pdf", eb.arq, eb.titulo)}
+                      <a key={eb.arq} href={pdfUrl(eb.arq)} target="_blank" rel="noreferrer" onClick={() => registrarAbertura("pdf", eb.arq, eb.titulo)}
                         style={{ display: "flex", gap: 12, alignItems: "flex-start", background: "#3A2517",
                           border: `1px solid ${C.marrom}`, borderRadius: 8, padding: "12px 14px",
                           textDecoration: "none", transition: "all .2s" }}
@@ -4400,7 +4405,7 @@ function PortalAluno({ aluno, onSair, onRecarregar }) {
                         </div>
                         <div style={{ display: "grid", gap: 8 }}>
                           {e.ebooks.map((eb) => (
-                            <a key={eb.arq} href={eb.arq} target="_blank" rel="noreferrer" onClick={() => registrarAbertura("pdf", eb.arq, eb.titulo)}
+                            <a key={eb.arq} href={pdfUrl(eb.arq)} target="_blank" rel="noreferrer" onClick={() => registrarAbertura("pdf", eb.arq, eb.titulo)}
                               style={{ display: "flex", gap: 12, alignItems: "flex-start", background: "#3A2517",
                                 border: `1px solid ${C.marrom}`, borderRadius: 8, padding: "11px 13px",
                                 textDecoration: "none", transition: "all .2s" }}
