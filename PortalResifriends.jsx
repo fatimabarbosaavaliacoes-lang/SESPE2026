@@ -10,9 +10,9 @@ const C = {
 
 const SENHA_PROFESSORA = "FATIMA-ADMIN"; // você troca isso
 
-// Logomarca oficial — o arquivo logo_resifriends.png deve ficar na mesma
+// Logomarca oficial — o arquivo logo_resifriends_dourada.png deve ficar na mesma
 // pasta do site (junto do index) quando publicar no GitHub Pages.
-const LOGO = "logo_resifriends.png";
+const LOGO = "logo_resifriends_dourada.png";
 
 // ============ TURMA 2026 — ALUNAS E SENHAS ============
 // Cada aluna entra escolhendo o próprio nome na lista e digitando a senha.
