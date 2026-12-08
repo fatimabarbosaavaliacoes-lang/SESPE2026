@@ -3563,7 +3563,7 @@ function PainelProfessor({ alunos, onSair, onRecarregar }) {
       <div style={{ height: 6, background: `linear-gradient(90deg, ${C.dourado}, ${C.marrom})` }} />
       <header style={{ ...container, paddingTop: 22, paddingBottom: 14, display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-          <img src={LOGO} alt="Resifriends" style={{ height: 46, width: "auto" }} />
+          <img src={LOGO} alt="Resifriends" style={{ height: 58, width: "auto" }} />
           <div>
             <div style={{ fontFamily: "Playfair Display, serif", fontSize: 19, fontWeight: 800 }}>Painel da Professora</div>
             <div style={{ fontSize: 10.5, color: C.cinza, letterSpacing: ".2em", textTransform: "uppercase" }}>Resifriends · Turma Premium</div>
